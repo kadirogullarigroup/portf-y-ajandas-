@@ -12,15 +12,27 @@ article{background:var(--c);border-radius:12px;padding:12px;margin:8px 0}article
 .dosya{display:inline-block;width:auto}.dosya input{display:none}
 dialog{background:var(--bg);color:var(--t);border:0;border-radius:14px;width:92%;max-height:85vh}
 pre{white-space:pre-wrap;font-size:12px}
+#menu{display:flex;gap:8px;overflow-x:auto;margin:12px 0}#menu button{white-space:nowrap}#menu .secili{background:#1f4e46;color:#fff}
+.filtre{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.filtre *{width:100%;min-width:0;font-size:16px}
+select{font:inherit;padding:10px;border-radius:10px;background:var(--c);color:var(--t)}
+.satir{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:8px 0;border-radius:12px}
+.satir article{flex:0 0 100%;box-sizing:border-box;margin:0;border-radius:0;scroll-snap-align:start}
+.satir .kaydir-sil{flex:0 0 84px;scroll-snap-align:end;background:#d33;color:#fff;border:0;border-radius:0}
 </style>
 <h1>Portföy Ajandası</h1>
 <input id="ara" type="search" placeholder="İl, ilçe, mahalle, isim ara">
 <p><button id="yeni">+ Yeni kayıt</button> <button id="yedek">Yedek al</button> <label class="dosya">Yedek yükle<input id="yukle" type="file" accept=".json"></label></p>
+<details><summary>Filtrele</summary>
+<div class="filtre"><select id="fil"></select><select id="filce"></select><select id="fmahalle"></select>
+<input id="m2min" inputmode="numeric" placeholder="En az m²"><input id="m2max" inputmode="numeric" placeholder="En çok m²">
+<input id="fmin" inputmode="numeric" placeholder="En az TL"><input id="fmax" inputmode="numeric" placeholder="En çok TL">
+<button id="temizle">Temizle</button></div></details>
+<div id="menu"></div>
 <div id="liste"></div>
 <dialog id="form">
 <label class="dosya">✨ Yapay zekâ ile doldur<input id="aifoto" type="file" accept="image/*"></label>
 <p><small>Görüntü Google'a gider. İsim ve telefonu kırpın, elle yazın.</small></p>
-<label>Uygulama şifresi<input id="sifre" type="password"></label>
+
 <label class="dosya">📷 Telefonda oku (gizli)<input id="foto" type="file" accept="image/*"></label>
 <p id="durum"></p><div id="alanlar"></div>
 <p><button id="kaydet">Kaydet</button> <button id="vazgec">Vazgeç</button> <button id="sil">Sil</button></p>
@@ -48,29 +60,69 @@ function parse(text) {
   out.alan = find(/(\d[\d.,]*)[ \t]*(?:m²|m2\b|metrekare)/d) || label('yüz ?ölçümü?|alan[ıi]?');
   out.fiyat = find(/(\d{1,3}(?:[.,]\d{3})+|\d{5,})[ \t]*(?:tl\b|₺)/d) || label('fiyat[ıi]?');
   out.imar = label('imar(?: durumu| detay[ıi])?');
+  const tur = ['villa', 'daire', 'arsa', 'tarla', 'dükkan', 'bağ', 'bahçe', 'müstakil ev'].find(t => new RegExp(`(^|[^a-zçğıöşü])${t}($|[^a-zçğıöşü])`).test(low));
+  out.tur = tur ? tur[0].toLocaleUpperCase('tr') + tur.slice(1) : '';
   return out;
 }
-const F = [['il','İl'],['ilce','İlçe'],['mahalle','Mahalle'],['koy','Köy'],['ada','Ada'],['parsel','Parsel'],['ad','Mal sahibi adı soyadı'],['tel','Telefon'],['alan','Yüz ölçümü (m²)'],['fiyat','Fiyat (TL)'],['imar','İmar detayı'],['not','Not']];
+const F = [['tur','Tür (Arsa, Daire, Villa…)'],['il','İl'],['ilce','İlçe'],['mahalle','Mahalle'],['koy','Köy'],['ada','Ada'],['parsel','Parsel'],['ad','Mal sahibi adı soyadı'],['tel','Telefon'],['alan','Yüz ölçümü (m²)'],['fiyat','Fiyat (TL)'],['imar','İmar detayı'],['not','Not']];
 const $ = id => document.getElementById(id);
 let list = [], editing = null;
 try { list = JSON.parse(localStorage.getItem('portfoy') || '[]'); } catch { alert('Kayıtlar okunamadı.'); }
 const save = () => { try { localStorage.setItem('portfoy', JSON.stringify(list)); return true; } catch { alert('Kaydedilemedi, telefonda yer açın.'); return false; } };
 const el = (tag, text, parent) => { const e = document.createElement(tag); e.textContent = text; parent.append(e); return e; };
+let secili = '';
+const kucuk = s => String(s || '').trim().toLocaleLowerCase('tr');
+const sayi = s => { const t = kucuk(s), n = parseFloat(t.includes('milyon') ? t.replace(',', '.') : t.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')); return t.includes('milyon') ? n * 1e6 : n; };
+const turAdi = r => { const t = kucuk(r.tur); return t ? t[0].toLocaleUpperCase('tr') + t.slice(1) : 'Türü yok'; };
+function secenekler(id, baslik, kayitlar) {
+  const s = $('f' + id), eski = s.value;
+  s.textContent = ''; el('option', baslik, s).value = '';
+  [...new Set(kayitlar.map(r => (r[id] || '').trim()).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'tr')).forEach(v => el('option', v, s));
+  s.value = eski;
+}
+function aralik(deger, min, max) {
+  const a = sayi($(min).value), b = sayi($(max).value);
+  if (isNaN(a) && isNaN(b)) return true;
+  const n = sayi(deger);
+  return !isNaN(n) && !(n < a) && !(n > b);
+}
 function render() {
-  const q = $('ara').value.toLocaleLowerCase('tr').split(/\s+/);
+  secenekler('il', 'Tüm iller', list);
+  secenekler('ilce', 'Tüm ilçeler', list.filter(r => !$('fil').value || (r.il || '').trim() === $('fil').value));
+  secenekler('mahalle', 'Tüm mahalleler', list.filter(r => (!$('fil').value || (r.il || '').trim() === $('fil').value) && (!$('filce').value || (r.ilce || '').trim() === $('filce').value)));
+  const menu = $('menu'); menu.textContent = '';
+  const sayim = {};
+  for (const r of list) sayim[turAdi(r)] = (sayim[turAdi(r)] || 0) + 1;
+  if (!sayim[secili]) secili = '';
+  for (const [ad, n] of [['', list.length], ...Object.entries(sayim)]) {
+    const b = el('button', `${ad || 'Tümü'} (${n})`, menu);
+    if (ad === secili) b.className = 'secili';
+    b.onclick = () => { secili = ad; render(); };
+  }
+  const q = kucuk($('ara').value).split(/\s+/);
+  const found = list.filter(r => (!secili || turAdi(r) === secili)
+      && ['il', 'ilce', 'mahalle'].every(k => !$('f' + k).value || (r[k] || '').trim() === $('f' + k).value)
+      && aralik(r.alan, 'm2min', 'm2max') && aralik(r.fiyat, 'fmin', 'fmax')
+      && q.every(w => kucuk(Object.values(r).join(' ')).includes(w)))
+    .sort((a, b) => `${turAdi(a)}|${a.il} ${a.ilce} ${a.mahalle}`.localeCompare(`${turAdi(b)}|${b.il} ${b.ilce} ${b.mahalle}`, 'tr'));
   const box = $('liste'); box.textContent = '';
-  const found = list.filter(r => { const s = Object.values(r).join(' ').toLocaleLowerCase('tr'); return q.every(w => s.includes(w)); })
-    .sort((a, b) => `${a.il} ${a.ilce} ${a.mahalle}`.localeCompare(`${b.il} ${b.ilce} ${b.mahalle}`, 'tr'));
-  let group;
+  let tur, yer;
   for (const r of found) {
+    if (turAdi(r) !== tur) { el('h2', tur = turAdi(r), box); yer = null; }
     const g = [r.il || 'İl yok', r.ilce || 'İlçe yok'].join(' / ');
-    if (g !== group) el('h2', group = g, box);
-    const c = el('article', '', box);
+    if (g !== yer) el('h3', yer = g, box);
+    const satir = el('div', '', box); satir.className = 'satir';
+    const c = el('article', '', satir);
     el('b', [r.mahalle || r.koy, r.ada && `Ada ${r.ada}`, r.parsel && `Parsel ${r.parsel}`].filter(Boolean).join(' · ') || 'Kayıt', c);
     el('p', [r.alan && `${r.alan} m²`, r.fiyat && `${r.fiyat} TL`, r.imar].filter(Boolean).join(' · '), c);
     el('p', r.ad || '', c);
     if (r.tel) el('a', r.tel, c).href = 'tel:' + r.tel.replace(/[^\d+]/g, '');
     el('button', 'Düzenle', c).onclick = () => open_(r);
+    const sil = el('button', 'Sil', satir); sil.className = 'kaydir-sil';
+    sil.onclick = () => {
+      if (!confirm('Bu kayıt silinsin mi?')) return;
+      list = list.filter(x => x.id !== r.id); save(); render();
+    };
   }
   if (!found.length) el('p', 'Kayıt yok.', box);
 }
@@ -83,6 +135,9 @@ function open_(r) {
 for (const [k, l] of F) { const w = el('label', l, $('alanlar')); el('input', '', w).id = k; }
 $('yeni').onclick = () => open_();
 $('ara').oninput = render;
+for (const id of ['fil', 'filce', 'fmahalle']) $(id).onchange = render;
+for (const id of ['m2min', 'm2max', 'fmin', 'fmax']) $(id).oninput = render;
+$('temizle').onclick = () => { for (const id of ['ara', 'fil', 'filce', 'fmahalle', 'm2min', 'm2max', 'fmin', 'fmax']) $(id).value = ''; secili = ''; render(); };
 $('vazgec').onclick = () => $('form').close();
 $('kaydet').onclick = () => {
   const r = { id: editing?.id || Date.now() };
@@ -121,9 +176,6 @@ $('yukle').onchange = async e => {
   e.target.value = '';
 };
 render();
-const sifreAlani = $('sifre').parentElement;
-try { $('sifre').value = localStorage.getItem('sifre') || ''; sifreAlani.hidden = !!$('sifre').value; } catch {}
-$('sifre').onchange = () => { try { localStorage.setItem('sifre', $('sifre').value.trim()); } catch {} };
 $('aifoto').onchange = async e => {
   const file = e.target.files[0]; if (!file) return;
   e.target.value = '';
@@ -132,12 +184,15 @@ $('aifoto').onchange = async e => {
     const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas'); c.width = bmp.width * k; c.height = bmp.height * k;
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    const code = $('sifre').value.trim();
+    let code = '';
+    try { code = localStorage.getItem('sifre') || ''; } catch {}
+    code ||= (prompt('Uygulama şifresi (bir kez sorulur)') || '').trim();
+    if (!code) throw new Error('Şifre girilmedi.');
     const r = await fetch('/api/analiz', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-app-code': code }, body: JSON.stringify({ image: c.toDataURL('image/jpeg', .85).split(',')[1] }) });
     const data = await r.json();
-    if (r.status === 401) sifreAlani.hidden = false;
+    if (r.status === 401) try { localStorage.removeItem('sifre'); } catch {}
     if (!r.ok) throw new Error(data.error);
-    try { localStorage.setItem('sifre', code); sifreAlani.hidden = true; } catch {}
+    try { localStorage.setItem('sifre', code); } catch {}
     for (const [key, v] of Object.entries(data)) if (v && !$(key).value) $(key).value = v;
     $('durum').textContent = 'Bitti. Kaydetmeden önce alanları kontrol edin.';
   } catch (err) { $('durum').textContent = 'Okunamadı: ' + err.message; }
