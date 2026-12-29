@@ -1,0 +1,27 @@
+<!doctype html><html lang="tr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Portföy Ajandası</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{--bg:#f4efe4;--c:#fff;--t:#1f2a35;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#14181d;--c:#20262e;--t:#eee}}
+body{font:16px system-ui;background:var(--bg);color:var(--t);margin:0 auto;max-width:600px;padding:calc(env(safe-area-inset-top) + 12px) 14px 40px}
+input,button,.dosya{font:inherit;padding:10px;border-radius:10px;border:1px solid #8886;background:var(--c);color:var(--t);box-sizing:border-box}
+input,label{display:block;width:100%}label{margin:8px 0;font-size:14px}
+article{background:var(--c);border-radius:12px;padding:12px;margin:8px 0}article p{margin:4px 0}article a{margin-right:12px}
+.dosya{display:inline-block;width:auto}.dosya input{display:none}
+dialog{background:var(--bg);color:var(--t);border:0;border-radius:14px;width:92%;max-height:85vh}
+pre{white-space:pre-wrap;font-size:12px}
+</style>
+<h1>Portföy Ajandası</h1>
+<input id="ara" type="search" placeholder="İl, ilçe, mahalle, isim ara">
+<p><button id="yeni">+ Yeni kayıt</button> <button id="yedek">Yedek al</button> <label class="dosya">Yedek yükle<input id="yukle" type="file" accept=".json"></label></p>
+<div id="liste"></div>
+<dialog id="form">
+<label class="dosya">📷 Ekran görüntüsünden doldur<input id="foto" type="file" accept="image/*"></label>
+<p id="durum"></p><div id="alanlar"></div>
+<p><button id="kaydet">Kaydet</button> <button id="vazgec">Vazgeç</button> <button id="sil">Sil</button></p>
+<details><summary>Okunan metin</summary><pre id="ham"></pre></details>
+</dialog>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="parse.js"></script><script src="app.js"></script></html>
