@@ -18,10 +18,125 @@ pre{white-space:pre-wrap;font-size:12px}
 <p><button id="yeni">+ Yeni kayıt</button> <button id="yedek">Yedek al</button> <label class="dosya">Yedek yükle<input id="yukle" type="file" accept=".json"></label></p>
 <div id="liste"></div>
 <dialog id="form">
-<label class="dosya">📷 Ekran görüntüsünden doldur<input id="foto" type="file" accept="image/*"></label>
+<label class="dosya">✨ Yapay zekâ ile doldur<input id="aifoto" type="file" accept="image/*"></label>
+<p><small>Görüntü Google'a gider. İsim ve telefonu kırpın, elle yazın.</small></p>
+<label>Uygulama şifresi<input id="sifre" type="password"></label>
+<label class="dosya">📷 Telefonda oku (gizli)<input id="foto" type="file" accept="image/*"></label>
 <p id="durum"></p><div id="alanlar"></div>
 <p><button id="kaydet">Kaydet</button> <button id="vazgec">Vazgeç</button> <button id="sil">Sil</button></p>
 <details><summary>Okunan metin</summary><pre id="ham"></pre></details>
 </dialog>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-<script src="parse.js"></script><script src="app.js"></script></html>
+<script>
+const ILLER = 'Adana Adıyaman Afyonkarahisar Ağrı Amasya Ankara Antalya Artvin Aydın Balıkesir Bilecik Bingöl Bitlis Bolu Burdur Bursa Çanakkale Çankırı Çorum Denizli Diyarbakır Edirne Elazığ Erzincan Erzurum Eskişehir Gaziantep Giresun Gümüşhane Hakkari Hatay Isparta Mersin İstanbul İzmir Kars Kastamonu Kayseri Kırklareli Kırşehir Kocaeli Konya Kütahya Malatya Manisa Kahramanmaraş Mardin Muğla Muş Nevşehir Niğde Ordu Rize Sakarya Samsun Siirt Sinop Sivas Tekirdağ Tokat Trabzon Tunceli Şanlıurfa Uşak Van Yozgat Zonguldak Aksaray Bayburt Karaman Kırıkkale Batman Şırnak Bartın Ardahan Iğdır Yalova Karabük Kilis Osmaniye Düzce'.split(' ');
+function parse(text) {
+  const low = text.toLocaleLowerCase('tr'), out = {};
+  const find = re => { const m = re.exec(low); if (!m) return ''; const [a, b] = m.indices[1]; return text.slice(a, b).trim(); };
+  const label = l => find(new RegExp(`(?:^|\\n)[ \\t]*(?:${l})(?:[ \\t]*[:\\-|][ \\t]*|[ \\t]+)([^\\n]+)`, 'd'));
+  out.il = ILLER.find(i => new RegExp(`(^|[^a-zçğıöşü])${i.toLocaleLowerCase('tr')}($|[^a-zçğıöşü])`).test(low)) || '';
+  const yol = out.il && new RegExp(`${out.il.toLocaleLowerCase('tr')}[ \\t]*[\\/>,\\-][ \\t]*([^\\/>,\\-\\n]+)(?:[ \\t]*[\\/>,\\-][ \\t]*([^\\/>,\\-\\n]+))?`, 'd').exec(low);
+  const part = n => yol && yol[n] ? text.slice(...yol.indices[n]).trim() : '';
+  out.ilce = label('ilçe(?:si)?') || part(1);
+  out.mahalle = label('mahalle(?:si)?') || part(2).replace(/\s*(mah\.?|mahallesi)$/i, '');
+  out.koy = label('köy(?:ü)?');
+  out.ada = find(/(?<![a-zçğıöşü])ada(?: no)?[ \t]*[:\-]?[ \t]*(\d+)/d) || find(/(\d+)[ \t]*ada(?![a-zçğıöşü])/d);
+  out.parsel = find(/(?<![a-zçğıöşü])parsel(?: no)?[ \t]*[:\-]?[ \t]*(\d+)/d) || find(/(\d+)[ \t]*parsel(?![a-zçğıöşü])/d);
+  const ikili = /(\d+)[ \t]*ada[ \t,\-]*(\d+)[ \t]*parsel/.exec(low);
+  if (ikili) [, out.ada, out.parsel] = ikili;
+  out.ad = label('mal sahibi|malik|ad[ıi] soyad[ıi]|sahibi');
+  out.tel = find(/((?:\+?90[ \t]*)?\(?0?5\d\d\)?[ \t\-]*\d{3}[ \t\-]*\d\d[ \t\-]*\d\d)/d);
+  out.alan = find(/(\d[\d.,]*)[ \t]*(?:m²|m2\b|metrekare)/d) || label('yüz ?ölçümü?|alan[ıi]?');
+  out.fiyat = find(/(\d{1,3}(?:[.,]\d{3})+|\d{5,})[ \t]*(?:tl\b|₺)/d) || label('fiyat[ıi]?');
+  out.imar = label('imar(?: durumu| detay[ıi])?');
+  return out;
+}
+const F = [['il','İl'],['ilce','İlçe'],['mahalle','Mahalle'],['koy','Köy'],['ada','Ada'],['parsel','Parsel'],['ad','Mal sahibi adı soyadı'],['tel','Telefon'],['alan','Yüz ölçümü (m²)'],['fiyat','Fiyat (TL)'],['imar','İmar detayı'],['not','Not']];
+const $ = id => document.getElementById(id);
+let list = [], editing = null;
+try { list = JSON.parse(localStorage.getItem('portfoy') || '[]'); } catch { alert('Kayıtlar okunamadı.'); }
+const save = () => { try { localStorage.setItem('portfoy', JSON.stringify(list)); return true; } catch { alert('Kaydedilemedi, telefonda yer açın.'); return false; } };
+const el = (tag, text, parent) => { const e = document.createElement(tag); e.textContent = text; parent.append(e); return e; };
+function render() {
+  const q = $('ara').value.toLocaleLowerCase('tr').split(/\s+/);
+  const box = $('liste'); box.textContent = '';
+  const found = list.filter(r => { const s = Object.values(r).join(' ').toLocaleLowerCase('tr'); return q.every(w => s.includes(w)); })
+    .sort((a, b) => `${a.il} ${a.ilce} ${a.mahalle}`.localeCompare(`${b.il} ${b.ilce} ${b.mahalle}`, 'tr'));
+  let group;
+  for (const r of found) {
+    const g = [r.il || 'İl yok', r.ilce || 'İlçe yok'].join(' / ');
+    if (g !== group) el('h2', group = g, box);
+    const c = el('article', '', box);
+    el('b', [r.mahalle || r.koy, r.ada && `Ada ${r.ada}`, r.parsel && `Parsel ${r.parsel}`].filter(Boolean).join(' · ') || 'Kayıt', c);
+    el('p', [r.alan && `${r.alan} m²`, r.fiyat && `${r.fiyat} TL`, r.imar].filter(Boolean).join(' · '), c);
+    el('p', r.ad || '', c);
+    if (r.tel) el('a', r.tel, c).href = 'tel:' + r.tel.replace(/[^\d+]/g, '');
+    el('button', 'Düzenle', c).onclick = () => open_(r);
+  }
+  if (!found.length) el('p', 'Kayıt yok.', box);
+}
+function open_(r) {
+  editing = r && r.id ? r : null;
+  for (const [k] of F) $(k).value = editing?.[k] || '';
+  $('ham').textContent = ''; $('durum').textContent = ''; $('foto').value = '';
+  $('sil').hidden = !editing; $('form').showModal();
+}
+for (const [k, l] of F) { const w = el('label', l, $('alanlar')); el('input', '', w).id = k; }
+$('yeni').onclick = () => open_();
+$('ara').oninput = render;
+$('vazgec').onclick = () => $('form').close();
+$('kaydet').onclick = () => {
+  const r = { id: editing?.id || Date.now() };
+  for (const [k] of F) r[k] = $(k).value.trim();
+  const old = list;
+  list = [...list.filter(x => x.id !== r.id), r];
+  if (save()) { $('form').close(); render(); } else list = old;
+};
+let armed = false;
+$('sil').onclick = () => {
+  if (!armed) { armed = true; $('sil').textContent = 'Emin misiniz? Tekrar basın'; setTimeout(() => { armed = false; $('sil').textContent = 'Sil'; }, 3000); return; }
+  list = list.filter(x => x.id !== editing.id); save(); $('form').close(); render();
+};
+$('foto').onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  $('durum').textContent = 'Okunuyor, ilk seferde biraz sürer…';
+  try {
+    const { data } = await Tesseract.recognize(file, 'tur');
+    for (const [k, v] of Object.entries(parse(data.text))) if (v && !$(k).value) $(k).value = v;
+    $('ham').textContent = data.text;
+    $('durum').textContent = 'Bitti. Kaydetmeden önce alanları kontrol edin.';
+  } catch { $('durum').textContent = 'Okunamadı. İnterneti kontrol edin veya elle girin.'; }
+};
+$('yedek').onclick = async () => {
+  const f = new File([JSON.stringify(list)], 'portfoy-yedek.json', { type: 'application/json' });
+  if (navigator.canShare?.({ files: [f] })) return navigator.share({ files: [f] }).catch(() => {});
+  Object.assign(document.createElement('a'), { href: URL.createObjectURL(f), download: f.name }).click();
+};
+$('yukle').onchange = async e => {
+  try {
+    const data = JSON.parse(await e.target.files[0].text());
+    if (!Array.isArray(data)) throw 0;
+    const ids = new Set(list.map(r => r.id));
+    list.push(...data.filter(r => r && r.id && !ids.has(r.id))); save(); render();
+  } catch { alert('Yedek dosyası okunamadı.'); }
+  e.target.value = '';
+};
+render();
+try { $('sifre').value = localStorage.getItem('sifre') || ''; } catch {}
+$('aifoto').onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  e.target.value = '';
+  $('durum').textContent = 'Yapay zekâ okuyor…';
+  try {
+    const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = bmp.width * k; c.height = bmp.height * k;
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const code = $('sifre').value.trim();
+    const r = await fetch('/api/analiz', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-app-code': code }, body: JSON.stringify({ image: c.toDataURL('image/jpeg', .85).split(',')[1] }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error);
+    try { localStorage.setItem('sifre', code); } catch {}
+    for (const [key, v] of Object.entries(data)) if (v && !$(key).value) $(key).value = v;
+    $('durum').textContent = 'Bitti. Kaydetmeden önce alanları kontrol edin.';
+  } catch (err) { $('durum').textContent = 'Okunamadı: ' + err.message; }
+};
+</script></html>
