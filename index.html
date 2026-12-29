@@ -19,6 +19,16 @@ select{font:inherit;padding:10px;border-radius:10px;background:var(--c);color:va
 .satir article{flex:0 0 100%;box-sizing:border-box;margin:0;border-radius:0;scroll-snap-align:start}
 .satir .kaydir-sil{flex:0 0 84px;scroll-snap-align:end;background:#d33;color:#fff;border:0;border-radius:0}
 </style>
+<div id="acilis" aria-hidden="true">
+<svg viewBox="0 0 120 100" width="150"><path class="c" d="M10 52L60 12l50 40M24 46v42h72V46M50 88V62h20v26"/></svg>
+<b>Portföy Ajandası</b></div>
+<style>
+#acilis{position:fixed;inset:0;z-index:99;background:#1f4e46;color:#f4efe4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font-size:22px;animation:git .5s 1.9s forwards}
+#acilis .c{fill:none;stroke:#e2b354;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:420;stroke-dashoffset:420;animation:ciz 1.3s ease forwards}
+#acilis b{opacity:0;animation:belir .6s .9s forwards}
+@keyframes ciz{to{stroke-dashoffset:0}}@keyframes belir{from{opacity:0;transform:translateY(10px)}to{opacity:1}}
+@keyframes git{to{opacity:0;visibility:hidden}}
+</style>
 <h1>Portföy Ajandası</h1>
 <input id="ara" type="search" placeholder="İl, ilçe, mahalle, isim ara">
 <p><button id="yeni">+ Yeni kayıt</button> <button id="yedek">Yedek al</button> <label class="dosya">Yedek yükle<input id="yukle" type="file" accept=".json"></label></p>
@@ -30,15 +40,12 @@ select{font:inherit;padding:10px;border-radius:10px;background:var(--c);color:va
 <div id="menu"></div>
 <div id="liste"></div>
 <dialog id="form">
-<label class="dosya">✨ Yapay zekâ ile doldur<input id="aifoto" type="file" accept="image/*"></label>
+<label class="dosya">📷 Tara<input id="aifoto" type="file" accept="image/*"></label>
 <p><small>Görüntü Google'a gider. İsim ve telefonu kırpın, elle yazın.</small></p>
 
-<label class="dosya">📷 Telefonda oku (gizli)<input id="foto" type="file" accept="image/*"></label>
 <p id="durum"></p><div id="alanlar"></div>
 <p><button id="kaydet">Kaydet</button> <button id="vazgec">Vazgeç</button> <button id="sil">Sil</button></p>
-<details><summary>Okunan metin</summary><pre id="ham"></pre></details>
 </dialog>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 const ILLER = 'Adana Adıyaman Afyonkarahisar Ağrı Amasya Ankara Antalya Artvin Aydın Balıkesir Bilecik Bingöl Bitlis Bolu Burdur Bursa Çanakkale Çankırı Çorum Denizli Diyarbakır Edirne Elazığ Erzincan Erzurum Eskişehir Gaziantep Giresun Gümüşhane Hakkari Hatay Isparta Mersin İstanbul İzmir Kars Kastamonu Kayseri Kırklareli Kırşehir Kocaeli Konya Kütahya Malatya Manisa Kahramanmaraş Mardin Muğla Muş Nevşehir Niğde Ordu Rize Sakarya Samsun Siirt Sinop Sivas Tekirdağ Tokat Trabzon Tunceli Şanlıurfa Uşak Van Yozgat Zonguldak Aksaray Bayburt Karaman Kırıkkale Batman Şırnak Bartın Ardahan Iğdır Yalova Karabük Kilis Osmaniye Düzce'.split(' ');
 function parse(text) {
@@ -129,7 +136,7 @@ function render() {
 function open_(r) {
   editing = r && r.id ? r : null;
   for (const [k] of F) $(k).value = editing?.[k] || '';
-  $('ham').textContent = ''; $('durum').textContent = ''; $('foto').value = '';
+  $('durum').textContent = ''; 
   $('sil').hidden = !editing; $('form').showModal();
 }
 for (const [k, l] of F) { const w = el('label', l, $('alanlar')); el('input', '', w).id = k; }
@@ -150,16 +157,6 @@ let armed = false;
 $('sil').onclick = () => {
   if (!armed) { armed = true; $('sil').textContent = 'Emin misiniz? Tekrar basın'; setTimeout(() => { armed = false; $('sil').textContent = 'Sil'; }, 3000); return; }
   list = list.filter(x => x.id !== editing.id); save(); $('form').close(); render();
-};
-$('foto').onchange = async e => {
-  const file = e.target.files[0]; if (!file) return;
-  $('durum').textContent = 'Okunuyor, ilk seferde biraz sürer…';
-  try {
-    const { data } = await Tesseract.recognize(file, 'tur');
-    for (const [k, v] of Object.entries(parse(data.text))) if (v && !$(k).value) $(k).value = v;
-    $('ham').textContent = data.text;
-    $('durum').textContent = 'Bitti. Kaydetmeden önce alanları kontrol edin.';
-  } catch { $('durum').textContent = 'Okunamadı. İnterneti kontrol edin veya elle girin.'; }
 };
 $('yedek').onclick = async () => {
   const f = new File([JSON.stringify(list)], 'portfoy-yedek.json', { type: 'application/json' });
