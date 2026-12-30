@@ -75,7 +75,7 @@ const F = [['tur','Tür (Arsa, Daire, Villa…)'],['il','İl'],['ilce','İlçe']
 const $ = id => document.getElementById(id);
 let list = [], editing = null;
 try { list = JSON.parse(localStorage.getItem('portfoy') || '[]'); } catch { alert('Kayıtlar okunamadı.'); }
-const save = () => { try { localStorage.setItem('portfoy', JSON.stringify(list)); return true; } catch { alert('Kaydedilemedi, telefonda yer açın.'); return false; } };
+let save = () => { try { localStorage.setItem('portfoy', JSON.stringify(list)); return true; } catch { alert('Kaydedilemedi, telefonda yer açın.'); return false; } };
 const el = (tag, text, parent) => { const e = document.createElement(tag); e.textContent = text; parent.append(e); return e; };
 let secili = '';
 const kucuk = s => String(s || '').trim().toLocaleLowerCase('tr');
@@ -122,6 +122,8 @@ function render() {
     const c = el('article', '', satir);
     el('b', [r.mahalle || r.koy, r.ada && `Ada ${r.ada}`, r.parsel && `Parsel ${r.parsel}`].filter(Boolean).join(' · ') || 'Kayıt', c);
     el('p', [r.alan && `${r.alan} m²`, r.fiyat && `${r.fiyat} TL`, r.imar].filter(Boolean).join(' · '), c);
+    const birim = sayi(r.fiyat) / sayi(r.alan);
+    if (Number.isFinite(birim) && birim > 0) el('p', `m² birim fiyatı: ${Math.round(birim).toLocaleString('tr-TR')} TL`, c);
     el('p', r.ad || '', c);
     if (r.tel) el('a', r.tel, c).href = 'tel:' + r.tel.replace(/[^\d+]/g, '');
     el('button', 'Düzenle', c).onclick = () => open_(r);
@@ -147,7 +149,7 @@ for (const id of ['m2min', 'm2max', 'fmin', 'fmax']) $(id).oninput = render;
 $('temizle').onclick = () => { for (const id of ['ara', 'fil', 'filce', 'fmahalle', 'm2min', 'm2max', 'fmin', 'fmax']) $(id).value = ''; secili = ''; render(); };
 $('vazgec').onclick = () => $('form').close();
 $('kaydet').onclick = () => {
-  const r = { id: editing?.id || Date.now() };
+  const r = { id: editing?.id || Date.now(), t: Date.now() };
   for (const [k] of F) r[k] = $(k).value.trim();
   const old = list;
   list = [...list.filter(x => x.id !== r.id), r];
@@ -194,4 +196,50 @@ $('aifoto').onchange = async e => {
     $('durum').textContent = 'Bitti. Kaydetmeden önce alanları kontrol edin.';
   } catch (err) { $('durum').textContent = 'Okunamadı: ' + err.message; }
 };
+// Kayıtları cihazlar arasında eşitler. Silmeler de işaretlenerek taşınır.
+(() => {
+  const oku = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const yazdir = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  const durum = document.createElement('p');
+  const btn = Object.assign(document.createElement('button'), { type: 'button', textContent: '☁️ Eşitle' });
+  $('menu').before(btn, durum);
+  let silinen = oku('silinen', {}), bilinen = list.map(r => r.id), mesgul = false, tekrar = false;
+  const yerelKaydet = save;
+  save = () => {
+    const simdi = new Set(list.map(r => r.id));
+    for (const id of bilinen) if (!simdi.has(id)) silinen[id] = Date.now();
+    const ok = yerelKaydet();
+    if (ok) { bilinen = [...simdi]; try { yazdir('silinen', silinen); } catch {} setTimeout(() => esitle(false)); }
+    return ok;
+  };
+  const hepsi = () => [...list, ...Object.entries(silinen).map(([id, t]) => ({ id: +id, t, silindi: true }))];
+  async function esitle(sor) {
+    if (mesgul) { tekrar = true; return; }
+    let code = oku('kod', null) || localStorage.getItem('sifre') || '';
+    if (!code && sor) code = (prompt('Uygulama şifresi (bir kez sorulur)') || '').trim();
+    if (!code) { durum.textContent = 'Henüz eşitlenmedi. Eşitle’ye basın.'; return; }
+    mesgul = true; durum.textContent = 'Eşitleniyor…';
+    try {
+      const r = await fetch('/api/veri', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-app-code': code }, body: JSON.stringify({ records: hepsi() }) });
+      const data = await r.json();
+      if (r.status === 401) localStorage.removeItem('sifre');
+      if (!r.ok) throw new Error(data.error);
+      localStorage.setItem('sifre', code);
+      // İstek sürerken yapılan değişiklikler kaybolmasın diye tarihe göre birleştir.
+      const m = new Map(data.records.map(k => [k.id, k]));
+      for (const k of hepsi()) if (!m.has(k.id) || (k.t || 0) > (m.get(k.id).t || 0)) m.set(k.id, k);
+      list = [...m.values()].filter(k => !k.silindi);
+      silinen = Object.fromEntries([...m.values()].filter(k => k.silindi).map(k => [k.id, k.t]));
+      bilinen = list.map(k => k.id);
+      yazdir('portfoy', list); yazdir('silinen', silinen);
+      render();
+      durum.textContent = `Eşitlendi: ${list.length} kayıt.`;
+    } catch (e) { durum.textContent = 'Eşitlenemedi: ' + e.message; }
+    mesgul = false;
+    if (tekrar) { tekrar = false; esitle(false); }
+  }
+  btn.onclick = () => esitle(true);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) esitle(false); });
+  esitle(false);
+})();
 </script></html>
